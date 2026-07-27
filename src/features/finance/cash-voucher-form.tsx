@@ -1,18 +1,52 @@
 "use client";
 
-import { useMemo, useRef, useState } from "react";
-import { financeCategories } from "@/data/finance-demo";
+import { FormEvent, useMemo, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
+import { createCashVoucher } from "@/features/finance/actions";
 
-export function CashVoucherDialog() {
+export type FinanceCategoryOption = {
+  id: string;
+  code: string;
+  name: string;
+  type: "thu" | "chi";
+  section: string;
+};
+
+export function CashVoucherDialog({ categories }: { categories: FinanceCategoryOption[] }) {
+  const router = useRouter();
   const dialogRef = useRef<HTMLDialogElement>(null);
-  const [type, setType] = useState<"Thu" | "Chi">("Chi");
-  const options = useMemo(() => financeCategories.filter((item) => item.type === type), [type]);
-  const [category, setCategory] = useState("CP-MB-001");
-  const selected = financeCategories.find((item) => item.code === category);
+  const [type, setType] = useState<"thu" | "chi">("chi");
+  const options = useMemo(() => categories.filter((item) => item.type === type), [categories, type]);
+  const [categoryId, setCategoryId] = useState(categories.find((item) => item.type === "chi")?.id ?? "");
+  const [pending, setPending] = useState(false);
+  const [message, setMessage] = useState("");
+  const selected = categories.find((item) => item.id === categoryId);
 
-  function changeType(next: "Thu" | "Chi") {
+  function changeType(next: "thu" | "chi") {
     setType(next);
-    setCategory(financeCategories.find((item) => item.type === next)?.code ?? "");
+    setCategoryId(categories.find((item) => item.type === next)?.id ?? "");
+    setMessage("");
+  }
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const form = new FormData(event.currentTarget);
+    setPending(true);
+    const result = await createCashVoucher({
+      requestId: crypto.randomUUID(),
+      type,
+      account: String(form.get("account")),
+      financeCategoryId: categoryId,
+      amount: Number(form.get("amount")),
+      documentDate: String(form.get("documentDate")),
+      note: String(form.get("note") ?? ""),
+    });
+    setPending(false);
+    setMessage(result.message);
+    if (result.ok) {
+      event.currentTarget.reset();
+      router.refresh();
+    }
   }
 
   return (
@@ -50,20 +84,21 @@ export function CashVoucherDialog() {
             </button>
           </div>
 
-          <form className="mt-6 grid gap-4 lg:grid-cols-2">
+          <form onSubmit={submit} className="mt-6 grid gap-4 lg:grid-cols-2">
             <fieldset>
               <legend className="text-xs font-semibold">Loại phiếu</legend>
               <div className="mt-2 grid grid-cols-2 gap-2">
-                {(["Thu", "Chi"] as const).map((item) => <button key={item} type="button" onClick={() => changeType(item)} className={`min-h-11 cursor-pointer rounded-xl border text-xs font-bold ${type === item ? "border-primary bg-primary text-white" : "bg-white text-muted"}`}>Phiếu {item.toLowerCase()}</button>)}
+                {(["thu", "chi"] as const).map((item) => <button key={item} type="button" onClick={() => changeType(item)} className={`min-h-11 cursor-pointer rounded-xl border text-xs font-bold ${type === item ? "border-primary bg-primary text-white" : "bg-white text-muted"}`}>Phiếu {item}</button>)}
               </div>
             </fieldset>
-            <label className="text-xs font-semibold">Tài khoản quỹ<select className="mt-2 h-11 w-full rounded-xl border bg-white px-3 text-sm outline-none focus:border-primary"><option>Tiền mặt</option><option>Ngân hàng</option></select></label>
-            <label className="text-xs font-semibold lg:col-span-2">Mã khoản mục bắt buộc<select value={category} onChange={(event) => setCategory(event.target.value)} className="mt-2 h-11 w-full rounded-xl border bg-white px-3 text-sm font-semibold outline-none focus:border-primary">{options.map((item) => <option key={item.code} value={item.code}>{item.code} · {item.name}</option>)}</select></label>
+            <label className="text-xs font-semibold">Tài khoản quỹ<select name="account" className="mt-2 h-11 w-full rounded-xl border bg-white px-3 text-sm outline-none focus:border-primary"><option value="cash">Tiền mặt</option><option value="bank">Ngân hàng</option></select></label>
+            <label className="text-xs font-semibold lg:col-span-2">Mã khoản mục bắt buộc<select required value={categoryId} onChange={(event) => setCategoryId(event.target.value)} className="mt-2 h-11 w-full rounded-xl border bg-white px-3 text-sm font-semibold outline-none focus:border-primary">{options.map((item) => <option key={item.id} value={item.id}>{item.code} · {item.name}</option>)}</select></label>
             <div className="rounded-xl bg-primary/5 p-3 text-xs lg:col-span-2"><span className="font-bold">{selected?.section}</span><span className="text-muted"> · {selected?.section === "Không vào P&L" ? "Chỉ ảnh hưởng dòng tiền/bảng cân đối, không làm sai lợi nhuận kỳ này." : "Tự động tổng hợp vào báo cáo P&L."}</span></div>
-            <label className="text-xs font-semibold">Số tiền<input type="number" min="1" step="1000" placeholder="0" className="mt-2 h-11 w-full rounded-xl border px-3 text-sm outline-none focus:border-primary" /></label>
-            <label className="text-xs font-semibold">Ngày chứng từ<input type="date" defaultValue="2026-07-27" className="mt-2 h-11 w-full rounded-xl border px-3 text-sm outline-none focus:border-primary" /></label>
-            <label className="text-xs font-semibold lg:col-span-2">Diễn giải thêm<textarea rows={3} placeholder="Ghi chú chi tiết; không dùng để phân loại P&L" className="mt-2 w-full rounded-xl border p-3 text-sm outline-none focus:border-primary" /></label>
-            <button type="button" className="min-h-11 cursor-pointer rounded-xl bg-primary px-5 text-xs font-bold text-white hover:bg-primary-strong lg:col-span-2">Lưu phiếu {type.toLowerCase()} demo</button>
+            <label className="text-xs font-semibold">Số tiền<input required name="amount" type="number" min="1" step="1000" placeholder="0" className="mt-2 h-11 w-full rounded-xl border px-3 text-sm outline-none focus:border-primary" /></label>
+            <label className="text-xs font-semibold">Ngày chứng từ<input required name="documentDate" type="date" defaultValue="2026-07-27" max="2026-07-27" className="mt-2 h-11 w-full rounded-xl border px-3 text-sm outline-none focus:border-primary" /></label>
+            <label className="text-xs font-semibold lg:col-span-2">Diễn giải thêm<textarea name="note" rows={3} placeholder="Ghi chú chi tiết; không dùng để phân loại P&L" className="mt-2 w-full rounded-xl border p-3 text-sm outline-none focus:border-primary" /></label>
+            {message ? <p role="status" aria-live="polite" className="rounded-xl bg-primary/10 p-3 text-xs font-semibold text-primary lg:col-span-2">{message}</p> : null}
+            <button disabled={pending || !categoryId} className="min-h-11 cursor-pointer rounded-xl bg-primary px-5 text-xs font-bold text-white hover:bg-primary-strong disabled:cursor-wait disabled:opacity-45 lg:col-span-2">{pending ? "Đang ghi sổ quỹ..." : `Lưu phiếu ${type}`}</button>
           </form>
         </section>
       </dialog>
